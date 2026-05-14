@@ -1,0 +1,1065 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Healthcare RL — Clinical Decision Support</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg:        #0a0e17;
+  --surface:   #111827;
+  --surface2:  #1a2332;
+  --border:    #1f2d42;
+  --text:      #e2e8f0;
+  --muted:     #64748b;
+  --accent:    #00d4aa;
+  --accent2:   #0ea5e9;
+  --warn:      #f59e0b;
+  --danger:    #ef4444;
+  --success:   #10b981;
+  --mono:      'IBM Plex Mono', monospace;
+  --sans:      'IBM Plex Sans', sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: var(--sans); font-size: 14px;
+  min-height: 100vh; overflow-x: hidden;
+}
+body::before {
+  content: ''; position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(0,212,170,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,212,170,0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none; z-index: 0;
+}
+.app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+
+header {
+  border-bottom: 1px solid var(--border);
+  padding: 14px 28px;
+  display: flex; align-items: center; justify-content: space-between;
+  background: rgba(10,14,23,0.9); backdrop-filter: blur(8px);
+  position: sticky; top: 0; z-index: 100;
+}
+.logo {
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--mono); font-weight: 500; font-size: 15px;
+  color: var(--accent); letter-spacing: 0.05em;
+}
+.logo-icon {
+  width: 28px; height: 28px; background: var(--accent); border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; color: var(--bg); font-weight: 700;
+}
+.status-bar { display: flex; align-items: center; gap: 16px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); display: inline-block; margin-right: 5px; animation: pulse 2s infinite; }
+.status-dot.ok   { background: var(--success); }
+.status-dot.warn { background: var(--warn); }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+nav {
+  display: flex; gap: 2px;
+  border-bottom: 1px solid var(--border);
+  padding: 0 28px;
+  background: rgba(10,14,23,0.6);
+}
+.nav-tab {
+  padding: 11px 18px; font-family: var(--mono); font-size: 12px;
+  color: var(--muted); cursor: pointer; border: none; background: none;
+  border-bottom: 2px solid transparent; transition: all 0.2s; letter-spacing: 0.05em;
+}
+.nav-tab:hover { color: var(--text); }
+.nav-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+.main { padding: 24px 28px; flex: 1; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 20px;
+}
+.card-title {
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em;
+  color: var(--muted); text-transform: uppercase; margin-bottom: 16px;
+  display: flex; align-items: center; gap: 8px;
+}
+.card-title::before { content:''; width:3px; height:12px; background:var(--accent); border-radius:2px; }
+
+.grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3,1fr); gap: 16px; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+.vital-card {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px; transition: border-color 0.3s;
+}
+.vital-card.normal  { border-color: rgba(16,185,129,0.3); }
+.vital-card.warning { border-color: rgba(245,158,11,0.4); }
+.vital-card.danger  { border-color: rgba(239,68,68,0.5); }
+.vital-label { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 6px; }
+.vital-value { font-family: var(--mono); font-size: 26px; font-weight: 500; line-height: 1; transition: color 0.3s; }
+.vital-value.normal  { color: var(--success); }
+.vital-value.warning { color: var(--warn); }
+.vital-value.danger  { color: var(--danger); }
+.vital-unit  { font-size: 12px; color: var(--muted); margin-left: 4px; }
+.vital-range { font-size: 11px; color: var(--muted); margin-top: 4px; font-family: var(--mono); }
+
+.triage-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 12px; border-radius: 4px;
+  font-family: var(--mono); font-size: 12px; font-weight: 500; letter-spacing: 0.05em;
+}
+.triage-badge.NORMAL   { background: rgba(16,185,129,0.15); color: var(--success); border: 1px solid rgba(16,185,129,0.3); }
+.triage-badge.WARNING  { background: rgba(245,158,11,0.15);  color: var(--warn);    border: 1px solid rgba(245,158,11,0.3); }
+.triage-badge.CRITICAL { background: rgba(239,68,68,0.15);   color: var(--danger);  border: 1px solid rgba(239,68,68,0.4); animation: critPulse 1s infinite; }
+@keyframes critPulse { 0%,100%{box-shadow:none} 50%{box-shadow:0 0 12px rgba(239,68,68,0.4)} }
+
+.btn {
+  padding: 9px 18px; border-radius: 6px; border: none;
+  font-family: var(--mono); font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: all 0.2s; letter-spacing: 0.04em;
+}
+.btn-primary   { background: var(--accent);  color: var(--bg); }
+.btn-primary:hover { background: #00f0c0; transform: translateY(-1px); }
+.btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+.btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+.btn:disabled  { opacity: 0.4; cursor: not-allowed; transform: none !important; }
+
+.action-grid { display: grid; grid-template-columns: repeat(5,1fr); gap: 8px; }
+.action-btn {
+  padding: 10px 8px; border-radius: 6px; font-family: var(--mono); font-size: 11px;
+  cursor: pointer; transition: all 0.2s; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--text); text-align: center; letter-spacing: 0.03em;
+}
+.action-btn:hover    { border-color: var(--accent2); color: var(--accent2); }
+.action-btn.emergency { border-color: rgba(239,68,68,0.4); color: var(--danger); }
+.action-btn.emergency:hover { background: rgba(239,68,68,0.15); }
+
+.q-bar-row   { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.q-bar-label { font-family: var(--mono); font-size: 11px; color: var(--muted); width: 100px; flex-shrink: 0; }
+.q-bar-track { flex: 1; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+.q-bar-fill  { height: 100%; border-radius: 3px; transition: width 0.5s ease; background: var(--accent2); }
+.q-bar-fill.best { background: var(--accent); }
+.q-bar-val   { font-family: var(--mono); font-size: 11px; color: var(--muted); width: 50px; text-align: right; flex-shrink: 0; }
+
+canvas { width: 100% !important; }
+
+.history-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+.history-table th { padding: 8px 12px; text-align: left; color: var(--muted); border-bottom: 1px solid var(--border); font-weight: 400; letter-spacing: 0.05em; }
+.history-table td { padding: 7px 12px; border-bottom: 1px solid rgba(31,45,66,0.5); }
+.history-table tr:hover td { background: var(--surface2); }
+
+.metric-big    { text-align: center; padding: 20px 16px; }
+.metric-number { font-family: var(--mono); font-size: 36px; font-weight: 500; line-height: 1; }
+.metric-label  { font-size: 12px; color: var(--muted); margin-top: 6px; letter-spacing: 0.05em; }
+
+.expl-box {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px;
+  font-family: var(--mono); font-size: 12px; line-height: 1.7;
+}
+.expl-problem { color: var(--warn); display: block; }
+.expl-action  { color: var(--accent); }
+.expl-reason  { color: var(--text); }
+
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+.toast {
+  position: fixed; bottom: 24px; right: 24px;
+  background: var(--surface2); border: 1px solid var(--border);
+  padding: 12px 20px; border-radius: 8px;
+  font-family: var(--mono); font-size: 12px;
+  opacity: 0; transform: translateY(10px);
+  transition: all 0.3s; pointer-events: none; z-index: 999;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+.toast.ok   { border-color: var(--success); color: var(--success); }
+.toast.err  { border-color: var(--danger);  color: var(--danger); }
+.toast.warn { border-color: var(--warn);    color: var(--warn); }
+
+.spinner {
+  display: inline-block; width: 14px; height: 14px;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.mode-toggle {
+  display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden;
+}
+.mode-btn {
+  padding: 8px 16px; font-family: var(--mono); font-size: 11px;
+  cursor: pointer; border: none; background: var(--surface2); color: var(--muted);
+  transition: all 0.2s; letter-spacing: 0.05em;
+}
+.mode-btn.active { background: var(--accent); color: var(--bg); }
+
+.input-panel {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 20px;
+  display: none; margin-bottom: 16px;
+}
+.input-panel.visible { display: block; }
+
+.input-row {
+  display: grid; grid-template-columns: 160px 1fr 80px 80px;
+  align-items: center; gap: 12px; margin-bottom: 14px;
+}
+.input-label { font-family: var(--mono); font-size: 12px; color: var(--muted); letter-spacing: 0.05em; }
+.input-hint  { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 0.04em; display: block; margin-top: 2px; }
+
+.input-range {
+  -webkit-appearance: none; width: 100%; height: 4px;
+  background: var(--border); border-radius: 2px; outline: none;
+}
+.input-range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px;
+  background: var(--accent); border-radius: 50%; cursor: pointer; transition: background 0.2s;
+}
+.input-range::-webkit-slider-thumb:hover { background: #00f0c0; }
+
+.input-number {
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); border-radius: 5px; padding: 6px 10px;
+  font-family: var(--mono); font-size: 13px; width: 80px;
+  text-align: center; outline: none; transition: border-color 0.2s;
+}
+.input-number:focus { border-color: var(--accent); }
+
+.severity-btns { display: flex; gap: 6px; }
+.sev-btn {
+  padding: 5px 14px; border-radius: 5px; font-family: var(--mono); font-size: 12px;
+  cursor: pointer; border: 1px solid var(--border);
+  background: var(--surface); color: var(--muted); transition: all 0.2s;
+}
+.sev-btn.active { background: rgba(0,212,170,0.15); color: var(--accent); border-color: var(--accent); }
+
+.validation-box {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 12px 16px; margin-top: 12px;
+  font-family: var(--mono); font-size: 12px; display: none;
+}
+.validation-box.visible { display: block; }
+.val-warning { color: var(--warn); margin-bottom: 4px; }
+.val-triage  { color: var(--accent); margin-top: 8px; }
+
+/* Banner shown when no patient is loaded */
+.no-patient-banner {
+  background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3);
+  border-radius: 8px; padding: 12px 18px; margin-bottom: 16px;
+  font-family: var(--mono); font-size: 12px; color: var(--warn);
+  display: none;
+}
+.no-patient-banner.visible { display: block; }
+
+.row    { display: flex; gap: 16px; margin-bottom: 16px; }
+.col    { flex: 1; min-width: 0; }
+.mb-16  { margin-bottom: 16px; }
+.mb-8   { margin-bottom: 8px; }
+.flex   { display: flex; align-items: center; }
+.gap-8  { gap: 8px; }
+.ml-auto { margin-left: auto; }
+.text-muted  { color: var(--muted); }
+.text-accent { color: var(--accent); }
+.text-mono   { font-family: var(--mono); }
+.small       { font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ── Header ── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">Rx</div>
+    Healthcare RL
+  </div>
+  <div class="status-bar">
+    <span><span class="status-dot" id="dot-model"></span><span id="txt-model">checking...</span></span>
+    <span>|</span>
+    <span id="status-epsilon" class="text-mono">ε: —</span>
+    <span>|</span>
+    <!-- Shows whether a patient is currently loaded -->
+    <span id="txt-env" class="text-mono" style="color:var(--muted)">NO PATIENT</span>
+  </div>
+</header>
+
+<!-- ── Nav ── -->
+<nav>
+  <button class="nav-tab active" onclick="switchTab('simulate',this)">SIMULATE</button>
+  <button class="nav-tab"        onclick="switchTab('training',this)">TRAINING</button>
+  <button class="nav-tab"        onclick="switchTab('evaluation',this)">EVALUATION</button>
+  <button class="nav-tab"        onclick="switchTab('about',this)">ABOUT</button>
+</nav>
+
+<!-- ══════════════════ SIMULATE TAB ══════════════════ -->
+<div class="main tab-content active" id="tab-simulate">
+
+  <!-- Top controls -->
+  <div class="row mb-16" style="align-items:center;flex-wrap:wrap;gap:10px">
+    <div class="mode-toggle">
+      <button class="mode-btn active" id="mode-random" onclick="setMode('random')">RANDOM PATIENT</button>
+      <button class="mode-btn"        id="mode-custom" onclick="setMode('custom')">CUSTOM INPUT</button>
+    </div>
+    <button class="btn btn-primary"   id="btn-new"   onclick="newPatient()">New Patient</button>
+    <button class="btn btn-secondary" id="btn-auto"  onclick="autoRun()">Auto Run</button>
+    <button class="btn btn-secondary" id="btn-agent" onclick="agentStep()">Agent Step</button>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:16px">
+      <span class="small text-muted text-mono">Step</span>
+      <span class="text-mono" id="step-count"   style="font-size:20px;color:var(--accent)">0</span>
+      <span class="small text-muted text-mono">Reward</span>
+      <span class="text-mono" id="total-reward" style="font-size:20px;color:var(--accent2)">0.0</span>
+    </div>
+  </div>
+
+  <!-- Banner: shown when Agent Step / Manual is clicked before loading a patient -->
+  <div class="no-patient-banner" id="no-patient-banner">
+    ⚠ No patient loaded. Click <strong>New Patient</strong> first, then use Agent Step or Manual Override.
+  </div>
+
+  <!-- ── CUSTOM INPUT PANEL ── -->
+  <div class="input-panel" id="custom-panel">
+    <div class="card-title">Enter Patient Vitals</div>
+
+    <div class="input-row">
+      <div class="input-label">Age<span class="input-hint">18 – 100 yrs</span></div>
+      <input type="range"  class="input-range"  id="sl-age"    min="18"  max="100" value="55"  oninput="syncInput('age',this.value)">
+      <input type="number" class="input-number" id="in-age"    value="55"  min="18"  max="100"  oninput="syncSlider('age',this.value)">
+      <span class="small text-muted text-mono">years</span>
+    </div>
+    <div class="input-row">
+      <div class="input-label">Blood Pressure<span class="input-hint">Normal 90–140</span></div>
+      <input type="range"  class="input-range"  id="sl-bp"     min="40"  max="250" value="120" oninput="syncInput('bp',this.value)">
+      <input type="number" class="input-number" id="in-bp"     value="120" min="40"  max="250"  oninput="syncSlider('bp',this.value)">
+      <span class="small text-muted text-mono">mmHg</span>
+    </div>
+    <div class="input-row">
+      <div class="input-label">Heart Rate<span class="input-hint">Normal 60–100</span></div>
+      <input type="range"  class="input-range"  id="sl-hr"     min="20"  max="200" value="80"  oninput="syncInput('hr',this.value)">
+      <input type="number" class="input-number" id="in-hr"     value="80"  min="20"  max="200"  oninput="syncSlider('hr',this.value)">
+      <span class="small text-muted text-mono">bpm</span>
+    </div>
+    <div class="input-row">
+      <div class="input-label">Blood Glucose<span class="input-hint">Normal 70–180</span></div>
+      <input type="range"  class="input-range"  id="sl-sugar"  min="30"  max="400" value="130" oninput="syncInput('sugar',this.value)">
+      <input type="number" class="input-number" id="in-sugar"  value="130" min="30"  max="400"  oninput="syncSlider('sugar',this.value)">
+      <span class="small text-muted text-mono">mg/dL</span>
+    </div>
+    <div class="input-row">
+      <div class="input-label">SpO2<span class="input-hint">Normal ≥90%</span></div>
+      <input type="range"  class="input-range"  id="sl-oxygen" min="50"  max="100" value="97"  oninput="syncInput('oxygen',this.value)">
+      <input type="number" class="input-number" id="in-oxygen" value="97"  min="50"  max="100"  oninput="syncSlider('oxygen',this.value)">
+      <span class="small text-muted text-mono">%</span>
+    </div>
+    <div class="input-row" style="grid-template-columns:160px 1fr">
+      <div class="input-label">Disease Severity<span class="input-hint">0=mild · 3=severe</span></div>
+      <div class="severity-btns" id="sev-btns">
+        <button class="sev-btn active" onclick="setSeverity(0)">0 Mild</button>
+        <button class="sev-btn"        onclick="setSeverity(1)">1 Moderate</button>
+        <button class="sev-btn"        onclick="setSeverity(2)">2 Severe</button>
+        <button class="sev-btn"        onclick="setSeverity(3)">3 Critical</button>
+      </div>
+    </div>
+
+    <div class="validation-box" id="val-box">
+      <div id="val-warnings"></div>
+      <div class="val-triage" id="val-triage"></div>
+    </div>
+
+    <div style="display:flex;gap:10px;margin-top:16px;align-items:center;flex-wrap:wrap">
+      <button class="btn btn-primary"   onclick="loadCustomPatient()">Load This Patient</button>
+      <button class="btn btn-secondary" onclick="presetPatient('hyperglycemic')">Preset: Hyperglycemic</button>
+      <button class="btn btn-secondary" onclick="presetPatient('hypoxic')">Preset: Hypoxic</button>
+      <button class="btn btn-secondary" onclick="presetPatient('critical')">Preset: Multi-Organ</button>
+      <button class="btn btn-secondary" onclick="presetPatient('stable')">Preset: Stable</button>
+    </div>
+  </div>
+
+  <!-- Vital cards -->
+  <div class="grid-4 mb-16">
+    <div class="vital-card" id="vc-bp">
+      <div class="vital-label">Blood Pressure</div>
+      <div class="vital-value" id="v-bp">—<span class="vital-unit">mmHg</span></div>
+      <div class="vital-range">Normal: 90–140</div>
+    </div>
+    <div class="vital-card" id="vc-hr">
+      <div class="vital-label">Heart Rate</div>
+      <div class="vital-value" id="v-hr">—<span class="vital-unit">bpm</span></div>
+      <div class="vital-range">Normal: 60–100</div>
+    </div>
+    <div class="vital-card" id="vc-sugar">
+      <div class="vital-label">Blood Glucose</div>
+      <div class="vital-value" id="v-sugar">—<span class="vital-unit">mg/dL</span></div>
+      <div class="vital-range">Normal: 70–180</div>
+    </div>
+    <div class="vital-card" id="vc-oxygen">
+      <div class="vital-label">SpO2</div>
+      <div class="vital-value" id="v-oxygen">—<span class="vital-unit">%</span></div>
+      <div class="vital-range">Normal: ≥90%</div>
+    </div>
+  </div>
+
+  <!-- Triage + Q-values -->
+  <div class="row mb-16">
+    <div class="col card">
+      <div class="card-title">Triage &amp; Action</div>
+      <div class="flex gap-8 mb-16">
+        <span id="triage-badge" class="triage-badge NORMAL">● NORMAL</span>
+        <span class="small text-muted" id="normals-count">—/4 vitals normal</span>
+      </div>
+      <div class="card-title" style="margin-bottom:10px">Manual Override</div>
+      <div class="action-grid">
+        <div class="action-btn" onclick="manualStep(0)">No Tx</div>
+        <div class="action-btn" onclick="manualStep(1)">Low</div>
+        <div class="action-btn" onclick="manualStep(2)">Medium</div>
+        <div class="action-btn" onclick="manualStep(3)">High</div>
+        <div class="action-btn emergency" onclick="manualStep(4)">🚨 EMRG</div>
+      </div>
+    </div>
+    <div class="col card">
+      <div class="card-title">Agent Q-Values</div>
+      <div id="q-bars"><div class="text-muted small">Run a step to see Q-values.</div></div>
+    </div>
+  </div>
+
+  <!-- Clinical explanation -->
+  <div class="card mb-16" id="expl-card" style="display:none">
+    <div class="card-title">Clinical Explanation</div>
+    <div class="expl-box" id="expl-content"></div>
+  </div>
+
+  <!-- Vital trend chart -->
+  <div class="card mb-16">
+    <div class="card-title">Vital Trends This Episode</div>
+    <canvas id="trend-chart" height="140"></canvas>
+  </div>
+
+  <!-- Step history table -->
+  <div class="card">
+    <div class="card-title">Step History</div>
+    <div style="overflow-x:auto;max-height:220px;overflow-y:auto">
+      <table class="history-table">
+        <thead><tr>
+          <th>Step</th><th>Action</th><th>BP</th><th>HR</th>
+          <th>Glucose</th><th>SpO2</th><th>Triage</th><th>Reward</th>
+        </tr></thead>
+        <tbody id="history-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div><!-- /tab-simulate -->
+
+<!-- ══════════════════ TRAINING TAB ══════════════════ -->
+<div class="main tab-content" id="tab-training">
+  <div class="row mb-16" style="align-items:center">
+    <div>
+      <div style="font-size:18px;font-weight:500;margin-bottom:4px">Training Dashboard</div>
+      <div class="small text-muted">DQN with target network — Raghu et al. (2017) reward design</div>
+    </div>
+    <div class="ml-auto flex gap-8">
+      <button class="btn btn-primary"   onclick="runTraining()" id="btn-train">Start Training</button>
+      <button class="btn btn-secondary" onclick="loadTrainingLog()">Refresh</button>
+    </div>
+  </div>
+  <div class="grid-4 mb-16">
+    <div class="card metric-big"><div class="metric-number text-accent" id="tm-best">—</div><div class="metric-label">BEST REWARD</div></div>
+    <div class="card metric-big"><div class="metric-number" id="tm-episodes">—</div><div class="metric-label">EPISODES</div></div>
+    <div class="card metric-big"><div class="metric-number" id="tm-final-avg">—</div><div class="metric-label">FINAL AVG (20)</div></div>
+    <div class="card metric-big"><div class="metric-number" style="color:var(--warn)" id="tm-epsilon">—</div><div class="metric-label">FINAL EPSILON</div></div>
+  </div>
+  <div class="grid-2 mb-16">
+    <div class="card"><div class="card-title">Reward per Episode</div><canvas id="reward-chart" height="160"></canvas></div>
+    <div class="card"><div class="card-title">Training Loss (MSE)</div><canvas id="loss-chart" height="160"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="card-title">How to Train</div>
+    <div style="font-family:var(--mono);font-size:12px;line-height:2.2;color:var(--muted)">
+      <div><span style="color:var(--accent)">$</span> cd healthcare_rl</div>
+      <div><span style="color:var(--accent)">$</span> python -m training.train</div>
+      <div style="margin-top:8px;color:var(--text)">Training takes ~5 minutes on CPU. Refresh this page after it completes.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ EVALUATION TAB ══════════════════ -->
+<div class="main tab-content" id="tab-evaluation">
+  <div class="row mb-16" style="align-items:center">
+    <div>
+      <div style="font-size:18px;font-weight:500;margin-bottom:4px">Clinical Evaluation</div>
+      <div class="small text-muted">100 held-out patients — greedy policy (ε=0)</div>
+    </div>
+    <div class="ml-auto flex gap-8">
+      <button class="btn btn-primary"   onclick="runEvaluation()">Run Evaluation</button>
+      <button class="btn btn-secondary" onclick="loadEvalResults()">Refresh</button>
+    </div>
+  </div>
+  <div class="grid-3 mb-16">
+    <div class="card metric-big"><div class="metric-number text-accent"                  id="em-stab">—</div><div class="metric-label">STABILIZATION RATE</div></div>
+    <div class="card metric-big"><div class="metric-number" style="color:var(--success)" id="em-emrg">—</div><div class="metric-label">EMERGENCY COVERAGE</div></div>
+    <div class="card metric-big"><div class="metric-number" style="color:var(--warn)"    id="em-ot">—</div><div class="metric-label">OVER-TREATMENT RATE</div></div>
+  </div>
+  <div class="grid-2 mb-16">
+    <div class="card"><div class="card-title">Reward Distribution</div><canvas id="eval-dist-chart" height="160"></canvas></div>
+    <div class="card"><div class="card-title">Episode Rewards</div><canvas id="eval-ep-chart" height="160"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="card-title">Metrics Explained</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;font-size:13px;line-height:1.7">
+      <div><div style="color:var(--accent);font-family:var(--mono);margin-bottom:4px">Stabilization Rate</div><div class="text-muted">% of episodes where all 4 vitals normalised before the episode ended.</div></div>
+      <div><div style="color:var(--success);font-family:var(--mono);margin-bottom:4px">Emergency Coverage</div><div class="text-muted">% of critical-triage steps where the agent correctly chose EMERGENCY.</div></div>
+      <div><div style="color:var(--warn);font-family:var(--mono);margin-bottom:4px">Over-treatment Rate</div><div class="text-muted">% of episodes where EMERGENCY was given to a NORMAL patient. Lower = safer.</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ ABOUT TAB ══════════════════ -->
+<div class="main tab-content" id="tab-about">
+  <div style="max-width:720px">
+    <div style="font-size:22px;font-weight:500;margin-bottom:8px">Healthcare RL</div>
+    <div class="text-muted mb-16">Clinical Treatment Recommendation using Deep Reinforcement Learning</div>
+    <div class="card mb-16">
+      <div class="card-title">Reward Function — Literature Basis</div>
+      <div style="font-family:var(--mono);font-size:12px;line-height:2.4">
+        <div class="flex gap-8 mb-8"><span style="color:var(--success);width:140px">+15 Stabilized</span><span class="text-muted">Raghu et al. (2017) — 90-day survival terminal reward on MIMIC-III</span></div>
+        <div class="flex gap-8 mb-8"><span style="color:var(--danger);width:140px">−15 Death</span><span class="text-muted">Raghu et al. (2017) — symmetric death penalty</span></div>
+        <div class="flex gap-8 mb-8"><span style="color:var(--accent);width:140px">+1.0 per vital</span><span class="text-muted">Huang et al. (2022, PMLR) — per-step vital bonus speeds convergence</span></div>
+        <div class="flex gap-8 mb-8"><span style="color:var(--warn);width:140px">−5.0 Critical</span><span class="text-muted">⅓ of death penalty — 3 critical steps = equivalent to dying</span></div>
+        <div class="flex gap-8 mb-8"><span style="color:var(--warn);width:140px">−2.0 Over-tx</span><span class="text-muted">Liang et al. (2021) — safety penalty</span></div>
+        <div class="flex gap-8"><span style="color:var(--muted);width:140px">−0.5 Step cost</span><span class="text-muted">Standard RL — creates urgency, prevents indefinite inaction</span></div>
+      </div>
+    </div>
+    <div class="card mb-16">
+      <div class="card-title">Custom Input Feature</div>
+      <div style="line-height:1.9;color:var(--muted);font-size:13px">
+        Switch to "CUSTOM INPUT" mode to define exact patient vitals using sliders and number fields.
+        Preset buttons load clinically realistic scenarios. Real-time validation warns you if a vital
+        is in a dangerous range and shows a triage preview before you load the patient.
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">References</div>
+      <div style="font-size:12px;line-height:2.2;color:var(--muted)">
+        <div>Raghu et al. (2017). Deep RL for Sepsis Treatment. arXiv.</div>
+        <div>Huang et al. (2022). RL for Sepsis: Continuous Action Space. PMLR.</div>
+        <div>Liang et al. (2021). Safety-Driven Design for Clinical RL.</div>
+        <div>Johnson et al. (2016). MIMIC-III Clinical Database. PhysioNet.</div>
+        <div>Lambden et al. (2019). The SOFA Score. Critical Care.</div>
+        <div>Mnih et al. (2015). Human-level control through deep RL. Nature.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div><!-- /.app -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ── Chart helpers ─────────────────────────────────────────────────────────────
+const CD = {
+  responsive: true,
+  animation:  { duration: 300 },
+  plugins:    { legend: { display: false } },
+  scales: {
+    x: { ticks:{ color:'#64748b', font:{family:'IBM Plex Mono',size:10} }, grid:{color:'#1f2d42'} },
+    y: { ticks:{ color:'#64748b', font:{family:'IBM Plex Mono',size:10} }, grid:{color:'#1f2d42'} },
+  }
+};
+function makeChart(id, type, labels, datasets, extra={}) {
+  const ctx = document.getElementById(id);
+  if (!ctx) return null;
+  if (ctx._chartInst) ctx._chartInst.destroy();
+  const c = new Chart(ctx, { type, data:{labels,datasets}, options:{...CD,...extra} });
+  ctx._chartInst = c;
+  return c;
+}
+
+// ── App state ─────────────────────────────────────────────────────────────────
+let stepCount     = 0;
+let totalReward   = 0;
+let history       = [];
+let currentMode   = 'random';
+let currentSeverity = 0;
+// Track whether the backend has an active patient loaded
+// This mirrors the server-side _env variable
+let patientLoaded = false;
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+function toast(msg, type='ok') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className   = `toast show ${type}`;
+  setTimeout(() => { t.className = 'toast'; }, 3000);
+}
+
+// ── Update the "NO PATIENT / PATIENT ACTIVE" indicator in the header ──────────
+function setPatientLoaded(loaded) {
+  patientLoaded = loaded;
+  const el = document.getElementById('txt-env');
+  if (loaded) {
+    el.textContent = 'PATIENT ACTIVE';
+    el.style.color = 'var(--success)';
+  } else {
+    el.textContent = 'NO PATIENT';
+    el.style.color = 'var(--muted)';
+  }
+  // Show/hide the warning banner above the vital cards
+  document.getElementById('no-patient-banner').classList.toggle('visible', !loaded);
+}
+
+// ── Tab switching ─────────────────────────────────────────────────────────────
+function switchTab(name, el) {
+  document.querySelectorAll('.tab-content').forEach(e => e.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(e => e.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  el.classList.add('active');
+  if (name === 'training')   loadTrainingLog();
+  if (name === 'evaluation') loadEvalResults();
+}
+
+// ── Mode toggle ───────────────────────────────────────────────────────────────
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('mode-random').classList.toggle('active', mode === 'random');
+  document.getElementById('mode-custom').classList.toggle('active', mode === 'custom');
+  document.getElementById('custom-panel').classList.toggle('visible', mode === 'custom');
+}
+
+// ── Slider ↔ number sync ──────────────────────────────────────────────────────
+function syncInput(field, val) {
+  document.getElementById('in-' + field).value = val;
+  debounceValidate();
+}
+function syncSlider(field, val) {
+  const sl = document.getElementById('sl-' + field);
+  if (sl) sl.value = val;
+  debounceValidate();
+}
+let _valTimer = null;
+function debounceValidate() {
+  clearTimeout(_valTimer);
+  _valTimer = setTimeout(validateInputs, 400);
+}
+
+// ── Severity buttons ──────────────────────────────────────────────────────────
+function setSeverity(val) {
+  currentSeverity = val;
+  document.querySelectorAll('.sev-btn').forEach((b, i) => b.classList.toggle('active', i === val));
+  debounceValidate();
+}
+
+// ── Read custom inputs ────────────────────────────────────────────────────────
+function readCustomInputs() {
+  return {
+    age:      parseFloat(document.getElementById('in-age').value)    || 55,
+    bp:       parseFloat(document.getElementById('in-bp').value)     || 120,
+    hr:       parseFloat(document.getElementById('in-hr').value)     || 80,
+    sugar:    parseFloat(document.getElementById('in-sugar').value)  || 130,
+    oxygen:   parseFloat(document.getElementById('in-oxygen').value) || 97,
+    severity: currentSeverity,
+  };
+}
+
+// ── Real-time validation ──────────────────────────────────────────────────────
+async function validateInputs() {
+  try {
+    const r = await fetch('/api/validate/vitals', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(readCustomInputs()),
+    });
+    const d = await r.json();
+    const box = document.getElementById('val-box');
+    if (d.warnings.length > 0 || d.triage_preview !== 'NORMAL') {
+      box.classList.add('visible');
+      document.getElementById('val-warnings').innerHTML =
+        d.warnings.map(w => `<div class="val-warning">⚠ ${w}</div>`).join('');
+      document.getElementById('val-triage').textContent = `Predicted triage: ${d.triage_preview}`;
+    } else {
+      box.classList.remove('visible');
+    }
+  } catch(e) {}
+}
+
+// ── Presets ───────────────────────────────────────────────────────────────────
+const PRESETS = {
+  hyperglycemic: { age:58, bp:130, hr:88,  sugar:280, oxygen:94, severity:1,
+                   label:'Hyperglycemic — high glucose, otherwise stable' },
+  hypoxic:       { age:65, bp:95,  hr:108, sugar:140, oxygen:83, severity:2,
+                   label:'Hypoxic — critically low SpO2, emergency will trigger' },
+  critical:      { age:72, bp:72,  hr:130, sugar:310, oxygen:82, severity:3,
+                   label:'Multi-organ failure — multiple critical vitals' },
+  stable:        { age:40, bp:118, hr:72,  sugar:110, oxygen:98, severity:0,
+                   label:'Stable — all vitals normal' },
+};
+function presetPatient(name) {
+  const p = PRESETS[name];
+  if (!p) return;
+  ['age','bp','hr','sugar','oxygen'].forEach(f => {
+    document.getElementById('in-' + f).value = p[f];
+    const sl = document.getElementById('sl-' + f);
+    if (sl) sl.value = p[f];
+  });
+  setSeverity(p.severity);
+  toast(`Preset: ${p.label}`, 'ok');
+  validateInputs();
+}
+
+// ── Load custom patient ───────────────────────────────────────────────────────
+async function loadCustomPatient() {
+  const r = await fetch('/api/patient/custom', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(readCustomInputs()),
+  });
+  const d = await r.json();
+  if (d.error) { toast(d.error, 'err'); return; }
+  resetEpisodeUI();
+  history = d.history;
+  updateVitals(d.state);
+  updateTrendChart(history);
+  setPatientLoaded(true);
+  toast(`Custom patient loaded — Triage: ${d.state.triage_label}`, 'ok');
+}
+
+// ── Reset episode UI ──────────────────────────────────────────────────────────
+function resetEpisodeUI() {
+  stepCount   = 0;
+  totalReward = 0;
+  history     = [];
+  document.getElementById('step-count').textContent   = '0';
+  document.getElementById('total-reward').textContent = '0.0';
+  document.getElementById('history-tbody').innerHTML  = '';
+  document.getElementById('expl-card').style.display  = 'none';
+  document.getElementById('q-bars').innerHTML =
+    '<div class="text-muted small">Run a step to see Q-values.</div>';
+}
+
+// ── Status check ──────────────────────────────────────────────────────────────
+async function checkStatus() {
+  try {
+    const r = await fetch('/api/status');
+    const d = await r.json();
+    const dot = document.getElementById('dot-model');
+    const txt = document.getElementById('txt-model');
+    dot.className   = d.model_ready ? 'status-dot ok' : 'status-dot warn';
+    txt.textContent = d.model_ready ? 'MODEL READY' : 'NO MODEL — train first';
+    document.getElementById('status-epsilon').textContent = `ε: ${d.epsilon}`;
+    // Sync patientLoaded with what the server reports
+    // (handles page refresh where frontend loses its state)
+    if (d.env_ready !== undefined) {
+      setPatientLoaded(d.env_ready);
+    }
+  } catch(e) {}
+}
+
+// ── Vital card rendering ──────────────────────────────────────────────────────
+function vitalClass(key, val) {
+  if (key === 'oxygen') return val >= 90 ? 'normal' : (val >= 85 ? 'warning' : 'danger');
+  if (key === 'bp')     return (val >= 90 && val <= 140) ? 'normal' : (val < 70 ? 'danger' : 'warning');
+  if (key === 'hr')     return (val >= 60 && val <= 100) ? 'normal' : 'warning';
+  if (key === 'sugar')  return (val >= 70 && val <= 180) ? 'normal' : 'warning';
+  return 'normal';
+}
+function updateVitals(state) {
+  const units = { bp:'mmHg', hr:'bpm', sugar:'mg/dL', oxygen:'%' };
+  ['bp','hr','sugar','oxygen'].forEach(k => {
+    const cls = vitalClass(k, state[k]);
+    const vEl = document.getElementById(`v-${k}`);
+    const cEl = document.getElementById(`vc-${k}`);
+    vEl.className = `vital-value ${cls}`;
+    vEl.innerHTML = `${(+state[k]).toFixed(0)}<span class="vital-unit">${units[k]}</span>`;
+    cEl.className = `vital-card ${cls}`;
+  });
+  const tb = document.getElementById('triage-badge');
+  tb.className = `triage-badge ${state.triage_label}`;
+  tb.innerHTML  = `● ${state.triage_label}`;
+  document.getElementById('normals-count').textContent = `${state.normal_count}/4 vitals normal`;
+}
+
+// ── Q-value bars ──────────────────────────────────────────────────────────────
+function updateQBars(qVals) {
+  if (!qVals || qVals.length === 0) return;
+  const names = ['No Tx','Low','Medium','High','Emrg'];
+  const best  = qVals.indexOf(Math.max(...qVals));
+  const mn    = Math.min(...qVals);
+  const range = Math.max(...qVals) - mn || 1;
+  document.getElementById('q-bars').innerHTML = qVals.map((v, i) => `
+    <div class="q-bar-row">
+      <div class="q-bar-label">${names[i]}</div>
+      <div class="q-bar-track">
+        <div class="q-bar-fill ${i===best?'best':''}"
+             style="width:${((v-mn)/range*100).toFixed(1)}%"></div>
+      </div>
+      <div class="q-bar-val">${v.toFixed(2)}</div>
+    </div>`).join('');
+}
+
+// ── Clinical explanation ──────────────────────────────────────────────────────
+function updateExplanation(expl) {
+  if (!expl) return;
+  document.getElementById('expl-card').style.display = '';
+  const problems = (expl.problems || [])
+    .map(p => `<span class="expl-problem">⚠ ${p}</span>`).join('');
+  document.getElementById('expl-content').innerHTML =
+    `<div class="mb-8">
+       <span class="expl-action">Action: ${expl.action || '—'}</span>
+       &nbsp;|&nbsp; Triage: <strong>${expl.triage || '—'}</strong>
+       &nbsp;|&nbsp; ${expl.normal_count ?? '?'}/4 vitals normal
+     </div>
+     ${problems ? `<div class="mb-8">${problems}</div>` : ''}
+     <div class="expl-reason">${expl.reasoning || ''}</div>`;
+}
+
+// ── History table ─────────────────────────────────────────────────────────────
+function addHistoryRow(snap, step) {
+  const aNames  = ['No Tx','Low','Med','High','Emrg','-'];
+  const tColors = ['var(--success)','var(--warn)','var(--danger)'];
+  const action  = (snap.action >= 0 && snap.action <= 4) ? aNames[snap.action] : '—';
+  const tr      = document.createElement('tr');
+  tr.innerHTML  = `
+    <td>${step}</td>
+    <td style="color:var(--accent2)">${action}</td>
+    <td>${(+snap.bp).toFixed(0)}</td>
+    <td>${(+snap.hr).toFixed(0)}</td>
+    <td>${(+snap.sugar).toFixed(0)}</td>
+    <td>${(+snap.oxygen).toFixed(0)}</td>
+    <td style="color:${tColors[snap.triage]||'var(--muted)'}">${snap.triage_label||'—'}</td>
+    <td style="color:${(+snap.reward)>=0?'var(--success)':'var(--danger)'}">
+      ${(+snap.reward).toFixed(2)}
+    </td>`;
+  const tbody = document.getElementById('history-tbody');
+  tbody.insertBefore(tr, tbody.firstChild);
+}
+
+// ── Vital trend chart ─────────────────────────────────────────────────────────
+function updateTrendChart(hist) {
+  if (!hist || hist.length === 0) return;
+  const labels = hist.map((_, i) => i);
+  makeChart('trend-chart', 'line', labels, [
+    { label:'BP',      data:hist.map(h=>h.bp),     borderColor:'#0ea5e9', tension:0.3, pointRadius:2, borderWidth:2, fill:false },
+    { label:'HR',      data:hist.map(h=>h.hr),     borderColor:'#f59e0b', tension:0.3, pointRadius:2, borderWidth:2, fill:false },
+    { label:'Glucose', data:hist.map(h=>h.sugar),  borderColor:'#8b5cf6', tension:0.3, pointRadius:2, borderWidth:2, fill:false },
+    { label:'SpO2',    data:hist.map(h=>h.oxygen),  borderColor:'#10b981', tension:0.3, pointRadius:2, borderWidth:2, fill:false },
+  ], {
+    plugins: {
+      legend: {
+        display: true,
+        labels: { color:'#64748b', font:{family:'IBM Plex Mono',size:10}, boxWidth:10 }
+      }
+    }
+  });
+}
+
+// ── New random patient ────────────────────────────────────────────────────────
+async function newPatient() {
+  resetEpisodeUI();
+  setPatientLoaded(false);
+  try {
+    const r = await fetch('/api/patient/new', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
+    });
+    const d = await r.json();
+    if (d.error) { toast(d.error, 'err'); return; }
+    history = d.history;
+    updateVitals(d.state);
+    updateTrendChart(history);
+    setPatientLoaded(true);
+    toast('New random patient generated', 'ok');
+  } catch(e) {
+    toast('Could not reach server. Is app.py running?', 'err');
+  }
+}
+
+// ── Take one step ─────────────────────────────────────────────────────────────
+async function doStep(action = null) {
+  // If no patient is loaded, show a clear message instead of doing nothing
+  if (!patientLoaded) {
+    setPatientLoaded(false);   // ensures banner is visible
+    toast('Click "New Patient" first, then use Agent Step.', 'warn');
+    return;
+  }
+
+  const body = action !== null ? { action } : {};
+  try {
+    const r = await fetch('/api/patient/step', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(body),
+    });
+    const d = await r.json();
+
+    // The backend returns a 400 with an error field if no env is active
+    if (d.error) {
+      toast(d.error, 'err');
+      setPatientLoaded(false);
+      return;
+    }
+
+    stepCount++;
+    totalReward += (d.state.reward || 0);
+    document.getElementById('step-count').textContent   = stepCount;
+    document.getElementById('total-reward').textContent = totalReward.toFixed(1);
+
+    history = d.history;
+    updateVitals(d.state);
+    updateQBars(d.state.q_values);
+    updateExplanation(d.explanation);
+    addHistoryRow(d.state, stepCount);
+    updateTrendChart(history);
+
+    if (d.done) {
+      const ok = d.state.triage_label === 'NORMAL';
+      toast(ok ? '✓ Patient Stabilized!' : '✗ Patient Deteriorated', ok ? 'ok' : 'err');
+      // Episode over — backend cleared _env, reflect that here
+      setPatientLoaded(false);
+    }
+  } catch(e) {
+    toast('Network error — is app.py running?', 'err');
+  }
+}
+
+async function agentStep()   { await doStep(null); }
+async function manualStep(a) { await doStep(a); }
+
+// ── Auto run full episode ─────────────────────────────────────────────────────
+async function autoRun() {
+  const btn = document.getElementById('btn-auto');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+
+  try {
+    const r = await fetch('/api/patient/auto', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
+    });
+    const d = await r.json();
+    if (d.error) { toast(d.error, 'err'); btn.disabled=false; btn.textContent='Auto Run'; return; }
+
+    stepCount   = d.steps;
+    totalReward = d.total_reward;
+    document.getElementById('step-count').textContent   = stepCount;
+    document.getElementById('total-reward').textContent = totalReward.toFixed(1);
+
+    document.getElementById('history-tbody').innerHTML = '';
+    d.trajectory.slice(1).forEach((s, i) => addHistoryRow(s, i + 1));
+    history = d.trajectory;
+    const final = d.trajectory[d.trajectory.length - 1];
+    updateVitals(final);
+    updateQBars(final.q_values);
+    if (final.explanation) updateExplanation(final.explanation);
+    updateTrendChart(history);
+
+    // Auto-run creates and completes its own episode, so env is cleared after
+    setPatientLoaded(false);
+    toast(`Episode done — ${d.outcome} in ${d.steps} steps`,
+          d.outcome === 'stabilized' ? 'ok' : 'err');
+  } catch(e) {
+    toast('Network error — is app.py running?', 'err');
+  }
+  btn.disabled = false;
+  btn.textContent = 'Auto Run';
+}
+
+// ── Training tab ──────────────────────────────────────────────────────────────
+async function loadTrainingLog() {
+  const r = await fetch('/api/training/log');
+  if (!r.ok) return;
+  const d = await r.json();
+
+  document.getElementById('tm-best').textContent     = d.best_reward != null ? (+d.best_reward).toFixed(1) : '—';
+  document.getElementById('tm-episodes').textContent = d.episodes || '—';
+  document.getElementById('tm-epsilon').textContent  = '0.05';
+
+  const rewards = d.rewards || [];
+  const ma20 = rewards.length
+    ? rewards.slice(-20).reduce((a,b)=>a+b,0) / Math.min(rewards.length, 20)
+    : 0;
+  document.getElementById('tm-final-avg').textContent = ma20.toFixed(1);
+
+  function movAvg(arr, w=20) {
+    return arr.map((_, i) => {
+      const sl = arr.slice(Math.max(0,i-w+1), i+1);
+      return sl.reduce((a,b)=>a+b,0)/sl.length;
+    });
+  }
+  const eps = rewards.map((_, i) => i+1);
+  makeChart('reward-chart','line', eps, [
+    { data:rewards,          borderColor:'rgba(14,165,233,0.3)', tension:0.3, pointRadius:0, borderWidth:1 },
+    { data:movAvg(rewards),  borderColor:'#0ea5e9',              tension:0.3, pointRadius:0, borderWidth:2 },
+  ]);
+  const losses = d.losses || [];
+  makeChart('loss-chart','line', losses.map((_,i)=>i+1), [
+    { data:losses, borderColor:'rgba(239,68,68,0.4)', tension:0.3, pointRadius:0, borderWidth:1.5 },
+  ]);
+}
+
+async function runTraining() {
+  const btn = document.getElementById('btn-train');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Training...';
+  await fetch('/api/training/run', { method:'POST' });
+  toast('Training started — check terminal for progress', 'ok');
+  setTimeout(() => { btn.disabled=false; btn.textContent='Start Training'; }, 4000);
+}
+
+// ── Evaluation tab ────────────────────────────────────────────────────────────
+async function loadEvalResults() {
+  const r = await fetch('/api/evaluation/results');
+  if (!r.ok) return;
+  const d = await r.json();
+
+  // Key names match exactly what evaluate.py writes to eval_results.json:
+  //   stabilization_pct, emergency_cov_pct, overtreat_pct
+  document.getElementById('em-stab').textContent =
+    d.stabilization_pct != null ? (+d.stabilization_pct).toFixed(1) + '%' : '—';
+  document.getElementById('em-emrg').textContent =
+    d.emergency_cov_pct != null ? (+d.emergency_cov_pct).toFixed(1) + '%' : '—';
+  document.getElementById('em-ot').textContent =
+    d.overtreat_pct     != null ? (+d.overtreat_pct).toFixed(1)     + '%' : '—';
+
+  const rewards = d.rewards || [];
+  if (!rewards.length) return;
+
+  const mn    = Math.min(...rewards);
+  const mx    = Math.max(...rewards);
+  const bins  = 20;
+  const binW  = (mx - mn) / bins || 1;
+  const counts= new Array(bins).fill(0);
+  rewards.forEach(v => { const i=Math.min(Math.floor((v-mn)/binW),bins-1); counts[i]++; });
+
+  makeChart('eval-dist-chart','bar',
+    counts.map((_,i) => (mn+i*binW).toFixed(0)),
+    [{ data:counts, backgroundColor:'rgba(0,212,170,0.5)', borderColor:'#00d4aa', borderWidth:1 }],
+    { plugins:{legend:{display:false}} }
+  );
+  makeChart('eval-ep-chart','line',
+    rewards.map((_,i)=>i+1),
+    [{ data:rewards, borderColor:'#00d4aa', tension:0.3, pointRadius:2, borderWidth:1.5,
+       backgroundColor:'rgba(0,212,170,0.05)', fill:true }]
+  );
+}
+
+async function runEvaluation() {
+  await fetch('/api/evaluation/run', { method:'POST' });
+  toast('Evaluation started — check terminal', 'ok');
+  const poll = setInterval(async () => {
+    const r = await fetch('/api/evaluation/status');
+    const d = await r.json();
+    if (d.done)  { clearInterval(poll); loadEvalResults(); toast('Evaluation complete!','ok'); }
+    if (d.error) { clearInterval(poll); toast('Error: '+d.error,'err'); }
+  }, 3000);
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+checkStatus();
+setInterval(checkStatus, 10000);
+// Load a patient after a short delay to let the server finish starting
+setTimeout(newPatient, 800);
+</script>
+</body>
+</html>
